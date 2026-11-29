@@ -1,0 +1,24 @@
+[project]
+name = "groundstation"
+version = "0.1.0"
+description = "Ground station for the autonomous rocket avionics (pre-launch diagnostics and telemetry)"
+requires-python = ">=3.10"
+dependencies = ["PySide6>=6.6", "pyqtgraph>=0.13", "numpy"]
+
+[project.optional-dependencies]
+serial = ["pyserial"]
+dev = ["pytest"]
+
+[project.scripts]
+groundstation = "groundstation.app:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
