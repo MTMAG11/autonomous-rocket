@@ -2,7 +2,7 @@ import threading
 import time
 
 from groundstation.comms.manager import LinkState
-from groundstation.comms.serial_link import SerialTransport
+from groundstation.comms.serial_link import SerialTransport, time_message
 from groundstation.core import GroundStationCore
 from groundstation.protocol import framing as fr
 from groundstation.protocol.models import SensorPacket
@@ -29,3 +29,9 @@ def test_serial_transport_parses_over_loopback():
 def test_missing_port_fails_cleanly():
     t = SerialTransport("COM250")
     assert t.open() is False and t.last_error
+
+
+def test_time_message_carries_local_wall_clock():
+    word, value = time_message(1_800_000_000).split()
+    assert word == b"TIME"
+    assert time.gmtime(int(value))[:6] == time.localtime(1_800_000_000)[:6]

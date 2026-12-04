@@ -1,7 +1,13 @@
-"""USB serial transport (pyserial).  Reads raw bytes only; the parser lives elsewhere."""
+"""USB serial transport (pyserial).  Reads raw bytes; the parser lives elsewhere.
+
+The only thing ever sent to the rocket is the computer's clock, so the ESP32 can name
+its log file.  The flight computer never requires it.
+"""
 from __future__ import annotations
 
+import calendar
 import threading
+import time
 
 from .base import Transport, TransportState
 
@@ -12,6 +18,14 @@ def list_ports() -> list[str]:
     except ImportError:
         return []
     return [p.device for p in lp.comports()]
+
+
+TIME_EVERY_S = 3.0  # repeated because the board may still be booting
+
+
+def time_message(now: float | None = None) -> bytes:
+    """'TIME <n>' where n is the LOCAL wall-clock time expressed as epoch seconds."""
+    return b"TIME %d\n" % calendar.timegm(time.localtime(now))
 
 
 class SerialTransport(Transport):
@@ -33,7 +47,8 @@ class SerialTransport(Transport):
             self._set_state(TransportState.FAILED)
             return False
         try:
-            ser = serial.serial_for_url(self.port, baudrate=self.baud, timeout=0.05, do_not_open=True)
+            ser = serial.serial_for_url(self.port, baudrate=self.baud, timeout=0.05,
+                                        write_timeout=0.5, do_not_open=True)
             # Keep DTR/RTS low before opening: many ESP32 boards reset when they toggle.
             ser.dtr = False
             ser.rts = False
@@ -51,8 +66,12 @@ class SerialTransport(Transport):
 
     def _run(self) -> None:
         ser = self._ser
+        next_time = time.monotonic() + 1.0
         while not self._stop.is_set():
             try:
+                if time.monotonic() >= next_time:
+                    next_time = time.monotonic() + TIME_EVERY_S
+                    ser.write(time_message())
                 data = ser.read(max(1, ser.in_waiting))
             except Exception as e:  # device unplugged
                 self.last_error = str(e)

@@ -3,6 +3,9 @@
 #include <SPI.h>
 #include <SD.h>
 #include <math.h>
+#include <time.h>
+#include <WiFi.h>
+#include <WiFiUdp.h>
 
 #include <Adafruit_BMP3XX.h>
 #include "ICM42688.h"
@@ -20,6 +23,18 @@
 //  * Both sensors on ONE I2C bus (SDA 21 / SCL 22).
 //  * Serial carries binary frames only (no text), 115200 baud.
 //
+// Log file naming: the ESP32 has no clock of its own. It starts logging to
+// LOG###.CSV, and if the ground station sends the computer's time over serial
+// ("TIME <local epoch seconds>"), the file is renamed once to the date and time
+// the board STARTED, e.g. /2026-12-03_14-25-01.CSV. With no computer attached
+// the file keeps its LOG### name. Logging never waits for the time.
+//
+// Wi-Fi: the ESP32 creates its own network (no router or internet needed).
+// The ground station sends the time to 192.168.4.1:4210 every few seconds and
+// telemetry is sent back to whoever did that. All Wi-Fi work runs in its own
+// task on the other core; the logging loop only drops frames into a queue and
+// never waits on it. SD card access stays in the logging loop only.
+//
 // Safety rule: SD logging and sampling always come first. Telemetry is
 // skipped (never waited on) if the serial TX buffer is full.
 // =====================================
@@ -36,6 +51,12 @@
 #define SD_MISO 19
 #define SD_MOSI 23
 
+// ---- Wi-Fi (change the password if you like: 8+ characters) ----
+const char* WIFI_SSID = "RocketAvionics";
+const char* WIFI_PASSWORD = "rocket-pad-check";
+const uint16_t UDP_PORT = 4210;
+const uint32_t CLIENT_TIMEOUT_MS = 10000;  // stop sending if the ground goes quiet
+
 // ---- config ----
 const uint32_t LOG_INTERVAL_US = 20000;   // 50 Hz
 const uint32_t GAP_THRESHOLD_US = 30000;
@@ -43,7 +64,7 @@ const uint32_t FLUSH_INTERVAL = 250;      // samples
 const uint32_t STATUS_INTERVAL_MS = 1000;
 const uint32_t I2C_SPEED = 100000;
 const float SEA_LEVEL_HPA = 1013.25f;
-const char FW_VERSION[8] = {'T','E','L','-','0','.','1',0};
+const char FW_VERSION[8] = {'T','E','L','-','0','.','2',0};
 
 // ---- protocol constants ----
 const uint8_t TYPE_SENSOR = 1;
@@ -59,7 +80,15 @@ const uint16_t BATTERY_UNAVAILABLE = 0xFFFF;  // no battery measurement exists
 ICM42688 IMU(Wire, IMU_ADDRESS);
 Adafruit_BMP3XX bmp;
 File logFile;
-char logFilename[20] = {0};
+char logFilename[40] = {0};
+bool logRenamed = false;
+char rxLine[24] = {0};
+uint8_t rxLen = 0;
+
+struct Frame { uint8_t len; uint8_t data[64]; };
+QueueHandle_t txQueue = nullptr;          // logging loop -> Wi-Fi task
+volatile uint32_t pendingEpoch = 0;       // time received from the ground
+volatile bool wifiClient = false;
 
 bool imuInit = false;
 bool bmpInit = false;
@@ -87,12 +116,11 @@ uint16_t crc16(const uint8_t* d, size_t n) {
   return crc;
 }
 
-// Send one frame. Never blocks: drops the frame if the TX buffer lacks room.
+// Send one frame over USB and Wi-Fi. Never blocks: drops it if there is no room.
 void sendFrame(uint8_t type, const uint8_t* payload, uint8_t len) {
   uint8_t buf[64];
   const size_t total = 2 + 3 + len + 2;
   if (total > sizeof(buf)) return;
-  if (Serial.availableForWrite() < (int)total) return;
   buf[0] = 0xA5; buf[1] = 0x5A;
   buf[2] = 1;  // version
   buf[3] = type;
@@ -101,7 +129,14 @@ void sendFrame(uint8_t type, const uint8_t* payload, uint8_t len) {
   uint16_t c = crc16(buf + 2, 3 + len);
   buf[5 + len] = c & 0xFF;
   buf[6 + len] = c >> 8;
-  Serial.write(buf, total);
+  if (Serial.availableForWrite() >= (int)total) Serial.write(buf, total);
+
+  if (wifiClient && txQueue) {
+    Frame f;
+    f.len = total;
+    memcpy(f.data, buf, total);
+    xQueueSend(txQueue, &f, 0);  // zero wait: a full queue drops the frame
+  }
 }
 
 // little-endian packing helpers (ESP32 is little-endian)
@@ -150,6 +185,8 @@ bool createLogFile() {
   return false;
 }
 
+void wifiTask(void*);
+
 void setup() {
   Serial.begin(115200);
   delay(500);
@@ -180,8 +217,97 @@ void setup() {
     }
   }
 
+  // Wi-Fi last, so logging is ready first. A failure here changes nothing else.
+  txQueue = xQueueCreate(32, sizeof(Frame));
+  WiFi.mode(WIFI_AP);
+  if (txQueue && WiFi.softAP(WIFI_SSID, WIFI_PASSWORD)) {
+    xTaskCreatePinnedToCore(wifiTask, "wifi", 4096, nullptr, 1, nullptr, 0);
+  }
+
   previousSampleUs = micros();
   lastStatusMs = millis();
+}
+
+// Rename the open log to the boot date/time. Runs at most once per boot.
+void renameLog(uint32_t nowEpoch) {
+  time_t startedAt = (time_t)(nowEpoch - millis() / 1000);
+  struct tm t;
+  gmtime_r(&startedAt, &t);  // the epoch sent is already local time
+
+  char base[32];
+  strftime(base, sizeof(base), "/%Y-%m-%d_%H-%M-%S", &t);
+  char target[40];
+  snprintf(target, sizeof(target), "%s.CSV", base);
+  for (int i = 2; SD.exists(target) && i < 100; i++) {
+    snprintf(target, sizeof(target), "%s_%d.CSV", base, i);  // never overwrite
+  }
+
+  logFile.close();
+  if (!SD.exists(target) && SD.rename(logFilename, target)) {
+    strncpy(logFilename, target, sizeof(logFilename) - 1);
+  }
+  logFile = SD.open(logFilename, FILE_APPEND);  // old name if the rename failed
+  logOpen = (bool)logFile;
+  logRenamed = true;
+}
+
+// "TIME <local epoch seconds>" from either USB or Wi-Fi.
+void handleLine(const char* line) {
+  if (strncmp(line, "TIME ", 5) != 0) return;
+  uint32_t epoch = strtoul(line + 5, nullptr, 10);
+  if (epoch > 1700000000UL) pendingEpoch = epoch;
+}
+
+// Wi-Fi task: the only code that touches the network.
+void wifiTask(void*) {
+  WiFiUDP udp;
+  udp.begin(UDP_PORT);
+  IPAddress clientIp;
+  uint16_t clientPort = 0;
+  uint32_t lastHeard = 0;
+  Frame f;
+
+  for (;;) {
+    if (udp.parsePacket() > 0) {
+      char msg[24];
+      int n = udp.read(msg, sizeof(msg) - 1);
+      if (n > 0) {
+        msg[n] = 0;
+        if (strncmp(msg, "TIME ", 5) == 0) {
+          clientIp = udp.remoteIP();
+          clientPort = udp.remotePort();
+          lastHeard = millis();
+          wifiClient = true;
+          handleLine(msg);
+        }
+      }
+    }
+    if (wifiClient && millis() - lastHeard > CLIENT_TIMEOUT_MS) wifiClient = false;
+
+    while (xQueueReceive(txQueue, &f, 0) == pdTRUE) {
+      if (wifiClient && udp.beginPacket(clientIp, clientPort)) {
+        udp.write(f.data, f.len);
+        udp.endPacket();
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+
+// Non-blocking read of the one optional message over USB.
+void readTimeMessage() {
+  for (int budget = 32; budget > 0 && Serial.available() > 0; budget--) {
+    char c = (char)Serial.read();
+    if (c == '\n') {
+      rxLine[rxLen] = 0;
+      rxLen = 0;
+      handleLine(rxLine);
+    } else if (rxLen < sizeof(rxLine) - 1) {
+      rxLine[rxLen++] = c;
+    } else {
+      rxLen = 0;  // overlong garbage: discard
+    }
+  }
 }
 
 void writeValue(bool valid, float v, uint8_t prec) {
@@ -262,4 +388,7 @@ void loop() {
     lastStatusMs = tMs;
     sendStatus();
   }
+
+  readTimeMessage();
+  if (pendingEpoch && logOpen && !logRenamed) renameLog(pendingEpoch);
 }

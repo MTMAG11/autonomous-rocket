@@ -7,9 +7,8 @@ from . import theme
 
 def pill_style(color: str, filled: bool = True) -> str:
     if filled:
-        return (f"background:{color}; color:#0b0e13; border-radius:3px; padding:3px 10px; "
-                "font-weight:700;")
-    return f"border:1px solid {color}; color:{color}; border-radius:3px; padding:3px 10px;"
+        return f"background:{color}; color:#000; padding:2px 8px; font-family:Consolas;"
+    return f"border:1px solid {color}; color:{color}; padding:2px 8px; font-family:Consolas;"
 
 
 class Pill(QLabel):

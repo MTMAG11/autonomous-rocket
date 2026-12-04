@@ -1,7 +1,9 @@
-# Telemetry protocol v1 (proposed, not yet implemented in firmware)
+# Telemetry protocol v1 (emitted by `sensor_telemetry_v1`)
 
-One-way link, rocket -> ground. The ground station never needs to send anything, so
-losing it cannot affect the flight computer. All integers/floats are little-endian.
+Telemetry is rocket -> ground. The flight computer never needs anything from the ground,
+so losing the link cannot affect it. The one optional ground -> rocket message is the
+text line `TIME <local epoch seconds>\n` (sent over USB or Wi-Fi every few seconds), used once per boot to
+rename the SD log to the boot date/time. All integers/floats are little-endian.
 
 ```
 SYNC(2: A5 5A) | version(1) = 1 | type(1) | length(1) | payload | CRC16(2)
@@ -22,3 +24,8 @@ A flag counts only if its `known` bit is set; otherwise the ground station shows
 ## Receiver rules
 Bad version/type/length, CRC mismatch, and non-finite values are counted and dropped; the parser
 resyncs on the next SYNC. Staleness uses ground-side receive time, not the rocket clock.
+
+## Wi-Fi (UDP)
+The ESP32 is the access point `RocketAvionics` at 192.168.4.1. The ground station sends the
+`TIME` line to UDP port 4210; the rocket sends one frame per datagram back to that sender and
+stops after 10 s without hearing from it.

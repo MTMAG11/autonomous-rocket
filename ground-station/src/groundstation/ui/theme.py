@@ -1,18 +1,18 @@
-"""Colors and stylesheet (dark, engineering-console look)."""
+"""Colors and stylesheet: flat instrument panel, square edges, colour only for state."""
 from groundstation.comms.manager import LinkState
 from groundstation.diagnostics.engine import CheckState
 
-BG = "#10141a"
-PANEL = "#171d26"
-BORDER = "#2a3342"
-TEXT = "#d5dbe5"
-DIM = "#7c8798"
+BG = "#000000"
+PANEL = "#0b0b0b"
+BORDER = "#444444"
+TEXT = "#e6e6e6"
+DIM = "#808080"
 
 STATE_COLOR = {
-    CheckState.VERIFIED: "#2fbf71",
-    CheckState.UNVERIFIED: "#7c8798",
-    CheckState.WARNING: "#e8a317",
-    CheckState.FAILED: "#e5484d",
+    CheckState.VERIFIED: "#33d633",
+    CheckState.UNVERIFIED: "#808080",
+    CheckState.WARNING: "#ffb000",
+    CheckState.FAILED: "#ff3b30",
 }
 STATE_TEXT = {
     CheckState.VERIFIED: "VERIFIED",
@@ -27,26 +27,27 @@ LINK_COLOR = {
     LinkState.LOST: STATE_COLOR[CheckState.FAILED],
     LinkState.DISCONNECTED: STATE_COLOR[CheckState.UNVERIFIED],
 }
-SIM_COLOR = "#b06cf0"
-PLOT_COLORS = ["#4ea8ff", "#2fbf71", "#e8a317", "#e5484d"]
+SIM_COLOR = "#ff55ff"
+PLOT_COLORS = ["#ffff55", "#55ffff", "#ff55ff", "#ffffff"]
 
 STYLESHEET = f"""
-* {{ font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 13px; color: {TEXT}; }}
+* {{ font-family: Bahnschrift, 'DIN Alternate', Arial, sans-serif; font-size: 13px; color: {TEXT}; }}
 QMainWindow, QWidget#root {{ background: {BG}; }}
-QTabWidget::pane {{ border: 1px solid {BORDER}; background: {BG}; top: -1px; }}
-QTabBar::tab {{ background: {PANEL}; padding: 7px 18px; border: 1px solid {BORDER};
-               border-bottom: none; color: {DIM}; }}
-QTabBar::tab:selected {{ color: {TEXT}; background: {BG}; border-top: 2px solid #4ea8ff; }}
-QFrame#tile {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 3px; }}
-QLabel#tileTitle {{ color: {DIM}; font-size: 11px; letter-spacing: 1px; }}
-QLabel#tileValue {{ font-family: 'Consolas', monospace; font-size: 20px; }}
-QLabel#bar {{ font-weight: 600; }}
-QPushButton {{ background: {PANEL}; border: 1px solid {BORDER}; padding: 5px 12px; border-radius: 3px; }}
-QPushButton:hover {{ border-color: #4ea8ff; }}
-QPushButton:disabled {{ color: {DIM}; }}
+QTabWidget::pane {{ border: none; border-top: 1px solid {BORDER}; background: {BG}; }}
+QTabBar::tab {{ background: {BG}; padding: 4px 16px; border: 1px solid {BORDER};
+               margin-right: -1px; color: {DIM}; }}
+QTabBar::tab:selected {{ color: #000; background: #c8c8c8; }}
+QFrame#tile {{ background: {BG}; border: 1px solid {BORDER}; }}
+QLabel#tileTitle {{ color: {DIM}; font-size: 12px; }}
+QLabel#tileValue {{ font-family: Consolas, monospace; font-size: 22px; }}
+QPushButton {{ background: #1c1c1c; border: 1px solid #6a6a6a; padding: 3px 12px; }}
+QPushButton:hover {{ background: #2c2c2c; }}
+QPushButton:pressed {{ background: #c8c8c8; color: #000; }}
+QPushButton:disabled {{ color: #555; border-color: #333; }}
 QPlainTextEdit, QTableWidget, QComboBox {{ background: {PANEL}; border: 1px solid {BORDER};
-    font-family: 'Consolas', monospace; }}
-QHeaderView::section {{ background: {PANEL}; color: {DIM}; border: none; padding: 4px; }}
+    font-family: Consolas, monospace; gridline-color: #222; }}
+QHeaderView::section {{ background: {BG}; color: {DIM}; border: none;
+    border-bottom: 1px solid {BORDER}; padding: 3px; }}
 QGroupBox {{ border: 1px solid {BORDER}; margin-top: 10px; padding-top: 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 8px; color: {DIM}; }}
 """

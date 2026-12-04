@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QHBoxLayout, QLabel, QMainW
 
 from groundstation.comms.serial_link import SerialTransport, list_ports
 from groundstation.comms.simulated import SimulatedTransport
+from groundstation.comms.udp_link import UdpTransport
 from groundstation.core import GroundStationCore
 
 from . import theme
@@ -17,7 +18,8 @@ from .widgets import Pill
 
 SIM = "Simulated (development data)"
 USB = "USB Serial"
-SOURCES = [USB, SIM]
+WIFI = "Wi-Fi (join RocketAvionics first)"
+SOURCES = [USB, WIFI, SIM]
 
 
 class MainWindow(QMainWindow):
@@ -107,6 +109,8 @@ class MainWindow(QMainWindow):
                 self.core.link.log("choose a COM port first")
                 return
             self.core.link.connect(lambda: SerialTransport(port))
+        elif self.source.currentText() == WIFI:
+            self.core.link.connect(UdpTransport)
         else:
             self.core.link.connect(SimulatedTransport)
 
