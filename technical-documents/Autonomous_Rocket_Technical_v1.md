@@ -184,3 +184,26 @@ Verified from the GitHub simulator repository: architecture, documented features
 Known from project discussion: the V1 flight-computer setup is the starting point; the inert fit-check envelope and breadboard arrangement are the current mechanical constraints.
 
 Not confirmed: completion of the CAD model, successful printed fit-check, current sensor/SD test results, current local simulator test status, or any new flight data.
+
+
+---
+
+# Repository Audit Update — December 20, 2026
+
+This update records documentation inconsistencies found during the December 20 review. It does not claim that the underlying behavior has changed or that the discrepancies have been resolved.
+
+## Wi-Fi clock synchronization
+
+The engineering logbook and the latest project clarification describe the computer connecting to the ESP32's own Wi-Fi access point and providing the date/time once. The computer does not need to remain connected after that synchronization.
+
+However, `ground-station/docs/protocol.md` currently says the `TIME` message is sent over USB or Wi-Fi every few seconds. Those descriptions do not agree. The protocol document needs to be reconciled with the actual intended firmware and ground-station behavior. Until that is done, the exact timing and retry behavior should be treated as unresolved in the technical documentation.
+
+## Ground-station implementation status
+
+The ground-station README currently marks real USB serial and UDP transports as not started and says the firmware telemetry emitter does not exist yet. The repository also contains a separate `sensor_telemetry_v1` firmware sketch and a protocol document describing Wi-Fi UDP telemetry.
+
+These files establish that implementation material exists, but they do not by themselves prove that the end-to-end connection has been tested successfully. The README, protocol, firmware, and actual test evidence need to be checked against one another before the transport milestone is marked complete.
+
+## Evidence boundary
+
+No new bench-test results, validated CSV analysis, hardware changes, or simulator changes were recorded in the repository after the December 10 documentation commit. The December 3 CSV files and HTML report remain historical artifacts; their existence is not evidence of validated logging performance.
